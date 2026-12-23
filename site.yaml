@@ -16,6 +16,7 @@ author:
     - "I'm an electronics and communication engineering undergraduate at PES University, Bangalore. I'm interested in how computers are built, from individual transistors to computer architectures."
     - "Lately, I've been spending most of my time working on FPGA placement optimisation, RISC-V processors and electronic design automation."
     - "I write here about things I find interesting, problems I encounter and what I learn along the way."
+    - "This website is hosted on my homelab server back in Gujarat and uses Cloudflare Tunnels!"
 
 social:
   github: "https://github.com/kevalpattani"
