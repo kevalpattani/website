@@ -1,0 +1,321 @@
+/* ==========================================================================
+   Code Blocks & Dark Forest-Green Chroma Syntax Theme
+   All token colors verified >= WCAG AA (4.5:1) against #101A15 (--bg-code)
+   ========================================================================== */
+
+.code-block {
+  margin: 1.65em 0;
+  max-width: 100%;
+  background-color: var(--bg-code);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 44px;
+  padding: 0 0.25rem 0 0.875rem;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.code-lang {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.75rem;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.code-copy:hover {
+  color: var(--text-primary);
+}
+
+.code-copy.is-copied {
+  color: var(--accent);
+}
+
+/* Bare <pre> outside .code-block */
+.prose > pre,
+.prose blockquote > pre,
+.prose li > pre,
+.prose details > pre {
+  margin: 1.65em 0;
+  max-width: 100%;
+  padding: 1rem 1.125rem;
+  background-color: var(--bg-code);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  font-family: var(--font-code);
+  font-variant-ligatures: none;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  tab-size: 4;
+  color: var(--text-primary);
+}
+
+/* Pre inside .code-block or .chroma wrapper */
+.code-block pre,
+.chroma pre {
+  margin: 0;
+  padding: 1rem 1.125rem;
+  background-color: var(--bg-code);
+  border: 0;
+  border-radius: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  font-variant-ligatures: none;
+  font-family: var(--font-code);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  tab-size: 4;
+  color: var(--text-primary);
+}
+
+.code-block pre code,
+.chroma code {
+  font-family: var(--font-code);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  white-space: pre;
+}
+
+/* Chroma container & line numbers */
+.chroma {
+  background-color: var(--bg-code);
+  color: var(--text-primary);
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chroma .lntable {
+  border-spacing: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  width: auto;
+}
+
+.chroma .lntd {
+  vertical-align: top;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.chroma .lnt,
+.chroma .ln {
+  white-space: pre;
+  user-select: none;
+  margin-right: 1rem;
+  padding: 0 0.5rem 0 0;
+  color: #748B7E;
+  font-variant-numeric: tabular-nums;
+}
+
+.chroma .hl {
+  display: block;
+  width: 100%;
+  background-color: #1A2B22;
+}
+
+.chroma .line {
+  display: flex;
+}
+
+.chroma .cl {
+  flex: 1 0 auto;
+}
+
+/* ==========================================================================
+   Chroma Syntax Token Palette (Forest / Earthy / Academic)
+   ========================================================================== */
+
+/* Comments — soft moss grey-green (5.96:1) */
+.chroma .c,
+.chroma .ch,
+.chroma .cm,
+.chroma .c1,
+.chroma .cs {
+  color: #839B8C;
+  font-style: italic;
+}
+
+/* Preprocessor & directives (C/C++/Verilog `include, `define) — muted teal */
+.chroma .cp,
+.chroma .cpf {
+  color: #8EC9C5;
+}
+
+/* Keywords — calm botanical sage green (10.03:1) */
+.chroma .k,
+.chroma .kc,
+.chroma .kd,
+.chroma .kn,
+.chroma .kp,
+.chroma .kr {
+  color: #8CD2A0;
+  font-weight: 500;
+}
+
+/* Types & HDL wire/reg/logic types — cool mineral teal (9.58:1) */
+.chroma .kt {
+  color: #8EC9C5;
+}
+
+/* Names & Identifiers */
+.chroma .n,
+.chroma .nx {
+  color: var(--text-primary);
+}
+
+/* Functions, methods, classes — bright leaf sage (11.27:1) */
+.chroma .nf,
+.chroma .fm,
+.chroma .nc {
+  color: #A9D9B8;
+}
+
+/* Builtins, namespaces, modules — soft seafoam (9.47:1) */
+.chroma .nb,
+.chroma .bp,
+.chroma .nn,
+.chroma .nt {
+  color: #94C8B4;
+}
+
+/* Attributes, decorators, Verilog/HDL attributes & labels — muted botanical lavender (9.63:1) */
+.chroma .na,
+.chroma .nd,
+.chroma .nl,
+.chroma .ni,
+.chroma .no {
+  color: #C5B9DE;
+}
+
+/* Variables & constants */
+.chroma .nv,
+.chroma .vc,
+.chroma .vg,
+.chroma .vi,
+.chroma .vm {
+  color: #D2E3D7;
+}
+
+.chroma .ne {
+  color: #E59898;
+}
+
+/* Strings & characters — warm parchment gold (10.60:1) */
+.chroma .s,
+.chroma .sa,
+.chroma .sb,
+.chroma .sc,
+.chroma .dl,
+.chroma .sd,
+.chroma .s2,
+.chroma .sh,
+.chroma .sx,
+.chroma .s1,
+.chroma .ss {
+  color: #D9C78F;
+}
+
+/* String escapes, interpolation, regex — warm amber */
+.chroma .se,
+.chroma .si,
+.chroma .sr {
+  color: #DFAB86;
+}
+
+/* Numbers & literals (including Verilog 32'h..., 4'b...) — warm terracotta/amber (8.73:1) */
+.chroma .m,
+.chroma .mb,
+.chroma .mf,
+.chroma .mh,
+.chroma .mi,
+.chroma .il,
+.chroma .mo,
+.chroma .l,
+.chroma .ld {
+  color: #DFAB86;
+}
+
+/* Operators & punctuation — crisp pale sage-grey (10.18:1) */
+.chroma .o,
+.chroma .ow {
+  color: #B4C9BC;
+}
+
+.chroma .p {
+  color: #A1B5A8;
+}
+
+/* Generic / Diff / Terminal output */
+.chroma .gd {
+  color: #E59898;
+  background-color: rgba(229, 152, 152, 0.08);
+}
+
+.chroma .gi {
+  color: #8CD2A0;
+  background-color: rgba(140, 210, 160, 0.08);
+}
+
+.chroma .ge {
+  font-style: italic;
+}
+
+.chroma .gs {
+  font-weight: 600;
+}
+
+.chroma .gh,
+.chroma .gu {
+  color: #A9D9B8;
+  font-weight: 600;
+}
+
+.chroma .go,
+.chroma .gp {
+  color: #839B8C;
+}
+
+.chroma .err {
+  color: #F0A0A0;
+  text-decoration: underline wavy #E59898;
+}
+
+.chroma .w {
+  color: inherit;
+}

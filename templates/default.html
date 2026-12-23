@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="{{if .Site.Language}}{{.Site.Language}}{{else}}en{{end}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0D1411">
+  <meta name="sitegen-head" content="start">
+  <title>{{.Title}}{{if ne .Title .Site.Title}} — {{.Site.Title}}{{end}}</title>
+  <meta name="description" content="{{.Site.Description}}">
+  {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
+  <meta name="sitegen-head" content="end">
+  <link rel="icon" href="{{.Root}}assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="{{.Root}}assets/fonts/source-serif-4-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{.Root}}assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{.Root}}assets/css/site.css">
+</head>
+<body id="top" class="font-serif page-default">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="site-wrap site-header-inner">
+      <a class="site-brand" href="{{if .Root}}{{.Root}}{{else}}./{{end}}">{{.Site.Title}}</a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="{{if .Root}}{{.Root}}{{else}}./{{end}}" data-nav="home">Home</a>
+        <a href="{{.Root}}blog/" data-nav="blog">Blog</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="site-main" tabindex="-1">
+    <div class="site-wrap">
+      <template data-sitegen="article-header"></template>
+      <template data-sitegen="article-toc"></template>
+      <div class="prose">{{.Content}}</div>
+      <template data-sitegen="article-footer"></template>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-wrap site-footer-inner">
+      <p class="site-footer-copy">&copy; 2026 {{.Site.Title}} &middot; Made with <a href="https://github.com/DukeAvi/Snoopy" target="_blank" rel="noopener noreferrer">Snoopy</a></p>
+      <div class="site-footer-links">
+        <a href="#top">Top</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="{{.Root}}assets/js/site.js" defer></script>
+</body>
+</html>

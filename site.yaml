@@ -1,0 +1,33 @@
+# Central personal and website configuration for kvlp.in
+# Edit values here to update personal details, bio, social links, or typography.
+# Leave social fields empty or "[TO BE PROVIDED]" to omit them from rendered pages.
+
+site:
+  title: "Keval Pattani"
+  tagline: "Personal website and technical notes on computer architecture, hardware design, and systems."
+  language: "en"
+  production_url: "https://kvlp.in"
+  preview_url: "https://kevalpattani.github.io/website"
+
+author:
+  name: "Keval Pattani"
+  greeting: "Hey, I'm Keval."
+  intro:
+    - "I'm an electronics and communication engineering undergraduate at PES University, Bangalore. I'm interested in how computers are built, from individual transistors to computer architectures."
+    - "Lately, I've been spending most of my time working on FPGA placement optimisation, RISC-V processors and electronic design automation."
+    - "I write here about things I find interesting, problems I encounter and what I learn along the way."
+
+social:
+  github: "https://github.com/kevalpattani"
+  linkedin: "https://linkedin.com/in/keval-p-742164338"
+  instagram: "https://instagram.com/keval_p1"
+  email: "kevalpattani123@gmail.com"
+  resume: "https://kvlp.in/resume"
+
+typography:
+  default_font: "serif"   # serif | sans | mono
+  recent_posts_count: 5
+
+snoopy:
+  repo: "https://github.com/DukeAvi/Snoopy.git"
+  commit: "209d8649f5ed42db7e258f014efef5fdede17df2"

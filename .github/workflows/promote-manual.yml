@@ -1,0 +1,207 @@
+name: Manual Production Promotion (Fallback Gate)
+
+# Alternative manual approval gate for repository plans where GitHub
+# Environment required reviewers are unavailable.
+#
+# Guarded by repository variable ENABLE_MANUAL_PROMOTE == 'true' so ONLY ONE
+# approval mechanism is active at a time:
+#   - ENABLE_MANUAL_PROMOTE unset/false -> Stage C in ci-and-deploy.yml active
+#   - ENABLE_MANUAL_PROMOTE == 'true'   -> This workflow active; Stage C skipped
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: 'Exact 40-character commit SHA verified on live GitHub Pages preview'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  guard-disabled:
+    name: Guard — Manual Promotion Mode Check
+    if: vars.ENABLE_MANUAL_PROMOTE != 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Reject when manual mode is disabled
+        run: |
+          echo "::error::Manual promotion workflow is disabled because repository variable ENABLE_MANUAL_PROMOTE is not set to 'true'."
+          echo "Only one approval mechanism may be active at a time. Approve the pending 'production' environment deployment in ci-and-deploy.yml instead."
+          exit 1
+
+  promote-manual:
+    name: Promote Reviewed Commit to Production
+    if: vars.ENABLE_MANUAL_PROMOTE == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: production-promotion
+      cancel-in-progress: false
+
+    steps:
+      - name: Guard — authorize actor and validate SHA format
+        env:
+          ACTOR: ${{ github.actor }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${ACTOR}" != "kevalpattani" ]]; then
+            echo "::error::Unauthorized actor '${ACTOR}'. Only 'kevalpattani' may promote releases to production."
+            exit 1
+          fi
+
+          CLEAN_SHA="$(printf '%s' "${COMMIT_SHA}" | tr -d '[:space:]')"
+          if [[ ! "${CLEAN_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid commit_sha '${COMMIT_SHA}'. Must be an exact 40-character lowercase hexadecimal SHA."
+            exit 1
+          fi
+          echo "Authorized actor '${ACTOR}' requesting promotion of ${CLEAN_SHA}."
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Guard — verify commit_sha matches current origin/main HEAD
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(printf '%s' "${COMMIT_SHA}" | tr -d '[:space:]')"
+          git fetch --no-tags --depth=1 origin main
+          ORIGIN_MAIN_SHA="$(git rev-parse origin/main)"
+          echo "Requested SHA:       ${TARGET_SHA}"
+          echo "Current origin/main: ${ORIGIN_MAIN_SHA}"
+          if [[ "${ORIGIN_MAIN_SHA}" != "${TARGET_SHA}" ]]; then
+            echo "::error::Stale or mismatched commit_sha! ${TARGET_SHA} does not match current origin/main (${ORIGIN_MAIN_SHA}). Review the latest preview first."
+            exit 1
+          fi
+
+      - name: Guard — verify successful ci-and-deploy.yml run for exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(printf '%s' "${COMMIT_SHA}" | tr -d '[:space:]')"
+          API_URL="https://api.github.com/repos/${REPO}/actions/workflows/ci-and-deploy.yml/runs?head_sha=${TARGET_SHA}&event=push&status=completed&per_page=20"
+
+          RUNS_JSON="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${API_URL}")"
+
+          VERIFIED_RUN_ID="$(RUNS_JSON="${RUNS_JSON}" TARGET_SHA="${TARGET_SHA}" python3 - <<'EOF'
+          import json, os, sys
+
+          data = json.loads(os.environ["RUNS_JSON"])
+          target = os.environ["TARGET_SHA"]
+          for run in data.get("workflow_runs", []):
+              if (
+                  run.get("head_sha") == target
+                  and run.get("status") == "completed"
+                  and run.get("conclusion") == "success"
+              ):
+                  print(run["id"])
+                  sys.exit(0)
+          sys.exit(1)
+          EOF
+          )" || {
+            echo "::error::No completed successful ci-and-deploy.yml workflow run found for commit ${TARGET_SHA}."
+            exit 1
+          }
+
+          # Also confirm both Stage A (ci) and Stage B (deploy-preview) jobs succeeded in that run.
+          JOBS_URL="https://api.github.com/repos/${REPO}/actions/runs/${VERIFIED_RUN_ID}/jobs?per_page=50"
+          JOBS_JSON="$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "${JOBS_URL}")"
+
+          JOBS_JSON="${JOBS_JSON}" python3 - <<'EOF'
+          import json, os, sys
+
+          jobs = json.loads(os.environ["JOBS_JSON"]).get("jobs", [])
+          by_name = {j.get("name", ""): j.get("conclusion", "") for j in jobs}
+          ci_ok = any("Stage A" in name and conc == "success" for name, conc in by_name.items())
+          preview_ok = any("Stage B" in name and conc == "success" for name, conc in by_name.items())
+          if not (ci_ok and preview_ok):
+              print(f"Required jobs not successful: {by_name}", file=sys.stderr)
+              sys.exit(1)
+          print("Verified Stage A (CI) and Stage B (Preview) jobs succeeded.")
+          EOF
+
+          echo "Verified successful ci-and-deploy.yml run #${VERIFIED_RUN_ID} for ${TARGET_SHA}."
+
+      - name: Guard — verify live preview build-sha.txt matches commit_sha
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(printf '%s' "${COMMIT_SHA}" | tr -d '[:space:]')"
+          SHA_URL="https://kevalpattani.github.io/website/build-sha.txt"
+
+          MATCHED=0
+          for attempt in 1 2 3; do
+            BODY_FILE="$(mktemp)"
+            HTTP_CODE="$(curl -sS -L --max-time 10 \
+              -H 'Cache-Control: no-cache' \
+              -o "${BODY_FILE}" \
+              -w '%{http_code}' \
+              "${SHA_URL}?manual_promote=${attempt}_$(date +%s)" || echo '000')"
+            LIVE_SHA="$(tr -d '[:space:]' < "${BODY_FILE}")"
+            rm -f "${BODY_FILE}"
+            if [[ "${HTTP_CODE}" == "200" && "${LIVE_SHA}" == "${TARGET_SHA}" ]]; then
+              MATCHED=1
+              break
+            fi
+            sleep 3
+          done
+
+          if [[ "${MATCHED}" -ne 1 ]]; then
+            echo "::error::Live preview mismatch! Expected ${TARGET_SHA} at ${SHA_URL}, got HTTP ${HTTP_CODE} / '${LIVE_SHA:-empty}'."
+            exit 1
+          fi
+          echo "Live preview verified: ${SHA_URL} serves ${TARGET_SHA}."
+
+      - name: Advance refs/heads/production-approved
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(printf '%s' "${COMMIT_SHA}" | tr -d '[:space:]')"
+          git push --force origin "${TARGET_SHA}:refs/heads/production-approved"
+          REMOTE_SHA="$(git ls-remote origin refs/heads/production-approved | awk '{print $1}')"
+          if [[ "${REMOTE_SHA}" != "${TARGET_SHA}" ]]; then
+            echo "::error::Failed to verify refs/heads/production-approved: expected ${TARGET_SHA}, got ${REMOTE_SHA}"
+            exit 1
+          fi
+          echo "Updated refs/heads/production-approved -> ${TARGET_SHA}"
+
+      - name: Write manual promotion summary
+        env:
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="$(printf '%s' "${COMMIT_SHA}" | tr -d '[:space:]')"
+          {
+            echo "## Manual Production Promotion Complete"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **Approved Commit** | \`${TARGET_SHA}\` |"
+            echo "| **Git Ref Updated** | \`refs/heads/production-approved\` |"
+            echo "| **Approved By** | \`${ACTOR}\` |"
+            echo "| **Production URL** | [https://kvlp.in](https://kvlp.in) |"
+            echo ""
+            echo "The Ubuntu homelab pull timer (\`kvlp-deploy.timer\`) will pull, build, validate, and atomically activate \`${TARGET_SHA}\` within ~1 minute."
+          } >> "${GITHUB_STEP_SUMMARY}"

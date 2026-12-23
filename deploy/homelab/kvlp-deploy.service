@@ -1,0 +1,27 @@
+[Unit]
+Description=Pull-based production deployment for kvlp.in
+Documentation=https://github.com/kevalpattani/website
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+User=kvlp-deploy
+Group=www-data
+UMask=0022
+Environment="PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+EnvironmentFile=-/etc/kvlp-deploy/env
+ExecStart=/usr/local/lib/kvlp-deploy/deploy.sh
+TimeoutStartSec=10min
+
+# Sandboxing and privilege hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/www/kvlp.in /var/lib/kvlp-deploy /var/log/kvlp-deploy

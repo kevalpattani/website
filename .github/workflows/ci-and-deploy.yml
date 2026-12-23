@@ -1,0 +1,330 @@
+name: CI, Preview & Gated Production Promotion
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+# Strict least-privilege default. Deployment jobs request elevated scopes
+# individually and only on push to main.
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Stage A: Continuous Integration (runs on push to main & pull requests)
+  # PRs stop here and receive no deployment or repository write permissions.
+  # ---------------------------------------------------------------------------
+  ci:
+    name: Stage A — CI, Build & Layout Verification
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Cache pinned Snoopy build
+        uses: actions/cache@v4
+        with:
+          path: |
+            .tools/bin/snoopy
+            .tools/snoopy.commit
+            .tools/snoopy-src
+          key: snoopy-${{ runner.os }}-${{ hashFiles('scripts/install-snoopy.sh', 'go.mod') }}
+
+      - name: Install pinned Snoopy
+        run: ./scripts/install-snoopy.sh
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build sitegen CLI
+        run: go build -trimpath -o .tools/bin/sitegen ./cmd/sitegen
+
+      - name: Run Go test suite with race detector
+        run: go test -race ./...
+
+      - name: Production build and strict validation
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          .tools/bin/sitegen build -root . -output dist-prod -commit "${TARGET_SHA}" -validate
+          ACTUAL_SHA="$(tr -d '[:space:]' < dist-prod/build-sha.txt)"
+          if [[ "${ACTUAL_SHA}" != "${TARGET_SHA}" ]]; then
+            echo "::error::dist-prod/build-sha.txt mismatch: expected ${TARGET_SHA}, got ${ACTUAL_SHA}"
+            exit 1
+          fi
+          if grep -qi 'noindex' dist-prod/index.html; then
+            echo "::error::Production build unexpectedly contains noindex meta tag"
+            exit 1
+          fi
+
+      - name: Preview build and strict validation
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          .tools/bin/sitegen build -root . -output dist-preview -preview -commit "${TARGET_SHA}" -validate
+          ACTUAL_SHA="$(tr -d '[:space:]' < dist-preview/build-sha.txt)"
+          if [[ "${ACTUAL_SHA}" != "${TARGET_SHA}" ]]; then
+            echo "::error::dist-preview/build-sha.txt mismatch: expected ${TARGET_SHA}, got ${ACTUAL_SHA}"
+            exit 1
+          fi
+          if ! grep -qi 'noindex' dist-preview/index.html; then
+            echo "::error::Preview build is missing required noindex meta tag"
+            exit 1
+          fi
+
+      - name: Headless Chromium & WebKit responsive & overflow check (prod + preview subpath)
+        run: |
+          set -euo pipefail
+          npm --prefix tests/browser ci --no-audit --no-fund
+          ./tests/browser/node_modules/.bin/playwright install chromium webkit
+          ./tests/browser/node_modules/.bin/playwright install-deps chromium webkit
+
+          echo "Verifying production output across 320px/390px/768px/1440px (Chromium + WebKit)..."
+          node tests/browser/verify.mjs --dir dist-prod --ci --webkit
+
+          echo "Verifying GitHub Pages preview output at /website/ (Chromium + WebKit)..."
+          node tests/browser/verify.mjs --dir dist-preview --base-path /website/ --ci --webkit
+
+      - name: Strip internal Snoopy output marker from preview artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: rm -f dist-preview/.snoopy-output
+
+      - name: Upload GitHub Pages preview artifact (main push only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-preview
+
+  # ---------------------------------------------------------------------------
+  # Stage B: GitHub Pages Preview Deployment & Live SHA Verification
+  # Newer pushes cancel stale preview deployments cleanly.
+  # ---------------------------------------------------------------------------
+  deploy-preview:
+    name: Stage B — Deploy & Verify Preview
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages-preview
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy preview to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify live preview serves exact build-sha.txt
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          RAW_PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          PAGE_URL="${RAW_PAGE_URL:-https://kevalpattani.github.io/website/}"
+          PAGE_URL="${PAGE_URL%/}/"
+          SHA_URL="${PAGE_URL}build-sha.txt"
+
+          echo "Verifying live preview at ${SHA_URL} for commit ${EXPECTED_SHA}..."
+          MATCHED=0
+          for attempt in $(seq 1 18); do
+            BODY_FILE="$(mktemp)"
+            HTTP_CODE="$(curl -sS -L --max-time 10 \
+              -H 'Cache-Control: no-cache' \
+              -o "${BODY_FILE}" \
+              -w '%{http_code}' \
+              "${SHA_URL}?cb=${attempt}_$(date +%s)" || echo '000')"
+            ACTUAL_SHA="$(tr -d '[:space:]' < "${BODY_FILE}")"
+            rm -f "${BODY_FILE}"
+
+            echo "Attempt ${attempt}/18: HTTP ${HTTP_CODE}, SHA='${ACTUAL_SHA}'"
+            if [[ "${HTTP_CODE}" == "200" && "${ACTUAL_SHA}" == "${EXPECTED_SHA}" ]]; then
+              MATCHED=1
+              break
+            fi
+            sleep 5
+          done
+
+          if [[ "${MATCHED}" -ne 1 ]]; then
+            echo "::error::Live preview verification failed: ${SHA_URL} did not return ${EXPECTED_SHA} within 90s."
+            exit 1
+          fi
+
+          HOME_CODE="$(curl -sS -L --max-time 10 -o /dev/null -w '%{http_code}' "${PAGE_URL}?cb=$(date +%s)")"
+          if [[ "${HOME_CODE}" != "200" ]]; then
+            echo "::error::Live preview homepage ${PAGE_URL} returned HTTP ${HOME_CODE}"
+            exit 1
+          fi
+          echo "Live preview verified: ${PAGE_URL} is serving ${EXPECTED_SHA}."
+
+      - name: Write preview summary
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          MANUAL_MODE: ${{ vars.ENABLE_MANUAL_PROMOTE }}
+        run: |
+          set -euo pipefail
+          URL="${PAGE_URL:-https://kevalpattani.github.io/website/}"
+          URL="${URL%/}/"
+          {
+            echo "## Preview Deployment Verified"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **Preview URL** | [${URL}](${URL}) |"
+            echo "| **Commit SHA** | \`${COMMIT_SHA}\` |"
+            echo "| **CI & Layout Checks** | Passed |"
+            echo "| **Live \`build-sha.txt\`** | Verified exact match |"
+            echo ""
+            echo "### Commit Message"
+            echo '```text'
+            printf '%s\n' "${COMMIT_MESSAGE}"
+            echo '```'
+            echo ""
+            if [[ "${MANUAL_MODE}" == "true" ]]; then
+              echo "> **Next step:** Review the preview on desktop and mobile, then trigger **Manual Production Promotion** (\`promote-manual.yml\`) with SHA \`${COMMIT_SHA}\`."
+            else
+              echo "> **Next step:** Review the preview on desktop and mobile, then approve the pending **production** environment deployment in this workflow run."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  # ---------------------------------------------------------------------------
+  # Stage C: Mandatory Manual Approval Gate -> refs/heads/production-approved
+  # Skipped automatically if ENABLE_MANUAL_PROMOTE == 'true' so only ONE
+  # approval mechanism is active at a time.
+  # Never cancels an in-progress approved promotion.
+  # ---------------------------------------------------------------------------
+  promote-production:
+    name: Stage C — Approve & Promote to Production
+    needs:
+      - ci
+      - deploy-preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_MANUAL_PROMOTE != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://kvlp.in
+    permissions:
+      contents: write
+    concurrency:
+      group: production-promotion
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Guard — verify commit is still current origin/main HEAD
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          ORIGIN_MAIN_SHA="$(git rev-parse origin/main)"
+          echo "Approved commit: ${TARGET_SHA}"
+          echo "Current origin/main: ${ORIGIN_MAIN_SHA}"
+          if [[ "${ORIGIN_MAIN_SHA}" != "${TARGET_SHA}" ]]; then
+            echo "::error::Stale approval rejected! Commit ${TARGET_SHA} has been superseded by ${ORIGIN_MAIN_SHA} on main. Review the latest preview and approve the newest workflow run instead."
+            exit 1
+          fi
+
+      - name: Guard — re-verify live preview still serves exact approved SHA
+        env:
+          TARGET_SHA: ${{ github.sha }}
+          RAW_PAGE_URL: ${{ needs.deploy-preview.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          PAGE_URL="${RAW_PAGE_URL:-https://kevalpattani.github.io/website/}"
+          PAGE_URL="${PAGE_URL%/}/"
+          SHA_URL="${PAGE_URL}build-sha.txt"
+
+          MATCHED=0
+          for attempt in 1 2 3; do
+            BODY_FILE="$(mktemp)"
+            HTTP_CODE="$(curl -sS -L --max-time 10 \
+              -H 'Cache-Control: no-cache' \
+              -o "${BODY_FILE}" \
+              -w '%{http_code}' \
+              "${SHA_URL}?promote_check=${attempt}_$(date +%s)" || echo '000')"
+            LIVE_SHA="$(tr -d '[:space:]' < "${BODY_FILE}")"
+            rm -f "${BODY_FILE}"
+            if [[ "${HTTP_CODE}" == "200" && "${LIVE_SHA}" == "${TARGET_SHA}" ]]; then
+              MATCHED=1
+              break
+            fi
+            sleep 3
+          done
+
+          if [[ "${MATCHED}" -ne 1 ]]; then
+            echo "::error::Live preview mismatch! Expected ${TARGET_SHA} at ${SHA_URL}, got HTTP ${HTTP_CODE} / '${LIVE_SHA:-empty}'. Promotion aborted."
+            exit 1
+          fi
+          echo "Live preview still serves exact approved commit ${TARGET_SHA}."
+
+      - name: Advance refs/heads/production-approved
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git push --force origin "${TARGET_SHA}:refs/heads/production-approved"
+          REMOTE_SHA="$(git ls-remote origin refs/heads/production-approved | awk '{print $1}')"
+          if [[ "${REMOTE_SHA}" != "${TARGET_SHA}" ]]; then
+            echo "::error::Failed to verify refs/heads/production-approved update: expected ${TARGET_SHA}, got ${REMOTE_SHA}"
+            exit 1
+          fi
+          echo "Updated refs/heads/production-approved -> ${TARGET_SHA}"
+
+      - name: Write promotion summary
+        env:
+          TARGET_SHA: ${{ github.sha }}
+          APPROVER: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Production Promotion Approved"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| **Approved Commit** | \`${TARGET_SHA}\` |"
+            echo "| **Git Ref Updated** | \`refs/heads/production-approved\` |"
+            echo "| **Production URL** | [https://kvlp.in](https://kvlp.in) |"
+            echo "| **Triggered By** | \`${APPROVER}\` |"
+            echo ""
+            echo "The Ubuntu homelab pull timer (\`kvlp-deploy.timer\`) will fetch, build, validate, and atomically activate \`${TARGET_SHA}\` within ~1 minute."
+          } >> "${GITHUB_STEP_SUMMARY}"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic pull-based production deployment timer for kvlp.in
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+RandomizedDelaySec=10s
+Persistent=true
+Unit=kvlp-deploy.service
+
+[Install]
+WantedBy=timers.target

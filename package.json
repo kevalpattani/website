@@ -1,0 +1,9 @@
+{
+  "name": "kvlp-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Build-time KaTeX math rendering dependency for kvlp.in",
+  "dependencies": {
+    "katex": "0.16.22"
+  }
+}
